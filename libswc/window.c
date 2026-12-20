@@ -315,7 +315,9 @@ swc_window_set_size(struct swc_window *base, uint32_t width, uint32_t height)
 	struct window *window = INTERNAL(base);
 	struct swc_rectangle *geom = &window->view->base.geometry;
 
-	clamp_window_size(window, &width, &height);
+	/* A tiler handling constraints can limit oversized hints to the output. */
+	if (window->mode == WINDOW_MODE_STACKED || !window->handler->constraints_changed)
+		clamp_window_size(window, &width, &height);
 
 	if ((window->configure.pending && width == window->configure.width &&
 	     height == window->configure.height) ||

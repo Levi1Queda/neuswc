@@ -270,7 +270,7 @@ struct swc_window_handler {
 	 */
 	void (*resize)(void *data);
 
-	/* Committed XDG size constraints changed. */
+	/* Handle committed XDG minima in the manager for tiled/fullscreen windows. */
 	void (*constraints_changed)(void *data);
 };
 
