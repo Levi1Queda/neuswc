@@ -150,6 +150,12 @@ launch_open_device(const char *path, int flags)
 	return fd;
 }
 
+void
+launch_close_device(int fd)
+{
+	close(fd);
+}
+
 bool
 launch_activate_vt(unsigned vt)
 {
