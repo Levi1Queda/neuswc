@@ -549,6 +549,12 @@ void
 pointer_finalize(struct pointer *pointer)
 {
 	input_focus_finalize(&pointer->focus);
+	wl_array_release(&pointer->buttons);
+	view_finalize(&pointer->cursor.view);
+	if (pointer->cursor.internal_buffer) {
+		wld_buffer_unreference(pointer->cursor.internal_buffer);
+	}
+	wld_buffer_unreference(pointer->cursor.buffer);
 	pixman_region32_fini(&pointer->region);
 }
 

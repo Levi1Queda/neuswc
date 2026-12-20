@@ -203,7 +203,6 @@ primary_plane_finalize(struct primary_plane *plane)
 	drmModeSetCrtc(swc.drm->fd, crtc->crtc_id, crtc->buffer_id, crtc->x,
 	               crtc->y, NULL, 0, &crtc->mode);
 	drmModeFreeCrtc(crtc);
-#else
-	(void)plane;
 #endif
+	view_finalize(&plane->view);
 }

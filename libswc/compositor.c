@@ -124,6 +124,7 @@ static struct {
 
 	/* A mask of screens that are scheduled to be repainted on the next idle. */
 	uint32_t scheduled_updates;
+	struct wl_event_source *update_idle;
 
 	bool updating;
 	struct wl_global *global;
@@ -675,8 +676,9 @@ update_extents(struct compositor_view *view)
 static void
 schedule_updates(uint32_t screens)
 {
-	if (compositor.scheduled_updates == 0) {
-		wl_event_loop_add_idle(swc.event_loop, &perform_update, NULL);
+	if (compositor.scheduled_updates == 0 && !compositor.update_idle) {
+		compositor.update_idle =
+		    wl_event_loop_add_idle(swc.event_loop, &perform_update, &compositor);
 	}
 
 	if (screens == -1) {
@@ -1824,6 +1826,10 @@ perform_update(void *data)
 	struct screen *screen;
 	uint32_t updates = compositor.scheduled_updates & ~compositor.pending_flips;
 
+	/* Screen frame callbacks can also call perform_update(NULL) directly. */
+	if (data) {
+		compositor.update_idle = NULL;
+	}
 	if (!swc.active || !updates) {
 		return;
 	}
@@ -2017,6 +2023,10 @@ void
 compositor_finalize(void)
 {
 	compositor.initialized = false;
+	if (compositor.update_idle) {
+		wl_event_source_remove(compositor.update_idle);
+		compositor.update_idle = NULL;
+	}
 
 	if (compositor.zoom_buffer) {
 		wld_buffer_unreference(compositor.zoom_buffer);

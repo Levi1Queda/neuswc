@@ -135,6 +135,7 @@ handle_buffer_destroy(struct wld_destructor *destructor)
 	struct pool_reference *reference =
 	    wl_container_of(destructor, reference, destructor);
 	unref_pool(reference->pool);
+	free(reference);
 }
 
 static inline uint32_t
