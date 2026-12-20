@@ -160,6 +160,8 @@ find_primary_drm_device(char *path, size_t size)
 			if (ret == 1 && boot_vga) {
 				free(card);
 				card = cards[index];
+				while (++index < num_cards)
+					free(cards[index]);
 				DEBUG("/dev/dri/%s is the primary GPU\n", card->d_name);
 				break;
 			}
@@ -179,6 +181,7 @@ find_primary_drm_device(char *path, size_t size)
 	}
 
 	if (snprintf(path, size, "/dev/dri/%s", card->d_name) >= size) {
+		free(card);
 		return false;
 	}
 
@@ -343,7 +346,8 @@ error3:
 error2:
 	wld_destroy_context(swc.drm->context);
 error1:
-	close(swc.drm->fd);
+	free(drm.path);
+	launch_close_device(swc.drm->fd);
 error0:
 	return false;
 }
@@ -358,7 +362,7 @@ drm_finalize(void)
 	wld_destroy_renderer(swc.drm->renderer);
 	wld_destroy_context(swc.drm->context);
 	free(drm.path);
-	close(swc.drm->fd);
+	launch_close_device(swc.drm->fd);
 }
 
 bool
@@ -367,7 +371,7 @@ drm_create_screens(struct wl_list *screens)
 	drmModePlaneRes *plane_ids;
 	drmModeRes *resources;
 	drmModeConnector *connector;
-	struct plane *plane, *cursor_plane;
+	struct plane *plane, *next, *cursor_plane;
 	struct output *output;
 	uint32_t i, taken_crtcs = 0;
 	struct wl_list planes;
@@ -388,18 +392,14 @@ drm_create_screens(struct wl_list *screens)
 
 	resources = drmModeGetResources(swc.drm->fd);
 	if (!resources) {
-		struct plane *p, *ptmp;
-
-		wl_list_for_each_safe(p, ptmp, &planes, link)
-			plane_destroy(p);
 		ERROR("Could not get DRM resources\n");
-		return false;
+		goto cleanup;
 	}
 	for (i = 0; i < resources->count_connectors;
 	     ++i, drmModeFreeConnector(connector)) {
 		connector = drmModeGetConnector(swc.drm->fd, resources->connectors[i]);
 
-		if (connector->connection == DRM_MODE_CONNECTED) {
+		if (connector && connector->connection == DRM_MODE_CONNECTED) {
 			int crtc_index;
 
 			if (!find_available_crtc(resources, connector, taken_crtcs,
@@ -413,7 +413,6 @@ drm_create_screens(struct wl_list *screens)
 			{
 				if (plane->type == DRM_PLANE_TYPE_CURSOR &&
 				    plane->possible_crtcs & 1 << crtc_index) {
-					wl_list_remove(&plane->link);
 					cursor_plane = plane;
 					break;
 				}
@@ -421,6 +420,7 @@ drm_create_screens(struct wl_list *screens)
 			if (!cursor_plane) {
 				WARNING("Could not find cursor plane for CRTC %d\n",
 				        crtc_index);
+				continue;
 			}
 
 			if (!(output = output_new(connector))) {
@@ -429,14 +429,26 @@ drm_create_screens(struct wl_list *screens)
 
 			output->screen =
 			    screen_new(resources->crtcs[crtc_index], output, cursor_plane);
+			if (!output->screen) {
+				output_destroy(output);
+				continue;
+			}
+			wl_list_remove(&cursor_plane->link);
 			output->screen->id = crtc_index;
 			taken_crtcs |= 1 << crtc_index;
 
 			wl_list_insert(screens, &output->screen->link);
 		}
 	}
+cleanup:
+	/* Only planes attached to a screen survive device enumeration. */
+	wl_list_for_each_safe(plane, next, &planes, link) {
+		wl_list_remove(&plane->link);
+		plane_destroy(plane);
+	}
+	if (!resources)
+		return false;
 	drmModeFreeResources(resources);
-
 	return true;
 }
 

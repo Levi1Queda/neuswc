@@ -152,12 +152,15 @@ plane_new(uint32_t id)
 	drmModeFreePlane(drm_plane);
 	plane->type = -1;
 	props = drmModeObjectGetProperties(swc.drm->fd, id, DRM_MODE_OBJECT_PLANE);
+	if (!props)
+		goto error1;
 	for (i = 0; i < props->count_props; ++i, drmModeFreeProperty(prop)) {
 		prop = drmModeGetProperty(swc.drm->fd, props->props[i]);
 		if (prop && find_prop(prop->name) == PLANE_TYPE) {
 			plane->type = props->prop_values[i];
 		}
 	}
+	drmModeFreeObjectProperties(props);
 	plane->swc_listener.notify = &handle_swc_event;
 	wl_signal_add(&swc.event_signal, &plane->swc_listener);
 	view_initialize(&plane->view, &view_impl);
@@ -172,5 +175,7 @@ error0:
 void
 plane_destroy(struct plane *plane)
 {
+	wl_list_remove(&plane->swc_listener.link);
+	view_finalize(&plane->view);
 	free(plane);
 }
