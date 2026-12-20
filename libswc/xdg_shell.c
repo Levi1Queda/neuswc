@@ -55,6 +55,8 @@ struct xdg_toplevel {
 	struct window window;
 	struct wl_resource *resource;
 	struct wl_array states;
+	struct wl_listener commit;
+	int32_t min_width, min_height, max_width, max_height;
 	struct xdg_surface *xdg_surface;
 };
 
@@ -62,7 +64,8 @@ struct xdg_popup {
 	struct wl_resource *resource;
 	struct xdg_surface *xdg_surface;
 	struct xdg_positioner positioner;
-	struct wl_listener initial_commit;
+	struct wl_listener initial_commit, parent_destroy;
+	struct view_handler parent_handler;
 	bool parent_assigned;
 	struct compositor_view *view;
 };
@@ -230,6 +233,7 @@ destroy_toplevel(struct wl_resource *resource)
 {
 	struct xdg_toplevel *toplevel = wl_resource_get_user_data(resource);
 
+	wl_list_remove(&toplevel->commit.link);
 	window_finalize(&toplevel->window);
 	wl_array_release(&toplevel->states);
 	free(toplevel);
@@ -429,15 +433,60 @@ resize(struct wl_client *client, struct wl_resource *resource,
 }
 
 static void
-set_max_size(struct wl_client *client, struct wl_resource *resource,
-             int32_t width, int32_t height)
+commit_constraints(struct wl_listener *listener, void *data)
 {
+	struct xdg_toplevel *top = wl_container_of(listener, top, commit);
+	struct window *w = &top->window;
+
+	wl_list_remove(&listener->link);
+	wl_list_init(&listener->link);
+	if ((top->max_width && top->min_width > top->max_width) ||
+	    (top->max_height && top->min_height > top->max_height)) {
+		wl_resource_post_error(top->resource, XDG_TOPLEVEL_ERROR_INVALID_SIZE,
+		                       "minimum size exceeds maximum");
+		return;
+	}
+	if (w->base.min_width == (uint32_t)top->min_width &&
+	    w->base.min_height == (uint32_t)top->min_height)
+		return;
+	w->base.min_width = top->min_width;
+	w->base.min_height = top->min_height;
+	if (w->handler->constraints_changed)
+		w->handler->constraints_changed(w->handler_data);
+}
+
+static void
+set_constraint(struct wl_resource *resource, int32_t width, int32_t height, bool min)
+{
+	struct xdg_toplevel *top = wl_resource_get_user_data(resource);
+	if (width < 0 || height < 0) {
+		wl_resource_post_error(resource, XDG_TOPLEVEL_ERROR_INVALID_SIZE,
+		                       "negative size constraint");
+		return;
+	}
+	if (min) {
+		top->min_width = width;
+		top->min_height = height;
+	} else {
+		top->max_width = width;
+		top->max_height = height;
+	}
+	if (wl_list_empty(&top->commit.link))
+		wl_signal_add(&top->xdg_surface->surface->signal.commit, &top->commit);
 }
 
 static void
 set_min_size(struct wl_client *client, struct wl_resource *resource,
              int32_t width, int32_t height)
 {
+	set_constraint(resource, width, height, true);
+}
+
+static void
+set_max_size(struct wl_client *client, struct wl_resource *resource,
+             int32_t width, int32_t height)
+{
+	set_constraint(resource, width, height, false);
 }
 
 static void
@@ -505,7 +554,7 @@ xdg_toplevel_new(struct wl_client *client, uint32_t version, uint32_t id,
 {
 	struct xdg_toplevel *toplevel;
 
-	toplevel = malloc(sizeof(*toplevel));
+	toplevel = calloc(1, sizeof(*toplevel));
 	if (!toplevel) {
 		goto error0;
 	}
@@ -522,6 +571,8 @@ xdg_toplevel_new(struct wl_client *client, uint32_t version, uint32_t id,
 	                       xdg_surface->surface)) {
 		goto error2;
 	}
+	wl_list_init(&toplevel->commit.link);
+	toplevel->commit.notify = commit_constraints;
 	wl_array_init(&toplevel->states);
 	wl_resource_set_implementation(toplevel->resource, &toplevel_impl, toplevel,
 	                               &destroy_toplevel);
@@ -539,10 +590,31 @@ error0:
 
 /* xdg_popup */
 static void
+detach_popup(struct wl_listener *listener, void *data)
+{
+	struct xdg_popup *popup = wl_container_of(listener, popup, parent_destroy);
+	wl_list_remove(&popup->parent_handler.link);
+	wl_list_remove(&listener->link);
+	popup->parent_destroy.notify = NULL;
+}
+
+static void
+move_popup(struct view_handler *handler)
+{
+	struct xdg_popup *popup = wl_container_of(handler, popup, parent_handler);
+	struct swc_rectangle rect = calculate_position(&popup->positioner);
+	struct view *parent = &popup->view->parent->base;
+	view_move(&popup->view->base, parent->geometry.x + rect.x,
+	          parent->geometry.y + rect.y);
+}
+
+static void
 destroy_popup(struct wl_resource *resource)
 {
 	struct xdg_popup *popup = wl_resource_get_user_data(resource);
 
+	if (popup->parent_destroy.notify)
+		detach_popup(&popup->parent_destroy, NULL);
 	wl_list_remove(&popup->initial_commit.link);
 	compositor_view_destroy(popup->view);
 	free(popup);
@@ -589,8 +661,12 @@ popup_initial_commit(struct wl_listener *listener, void *data)
 		                       XDG_SURFACE_ERROR_NOT_CONSTRUCTED, "popup needs a parent");
 		return;
 	}
-	view_move(&popup->view->base, parent->base.geometry.x + rect.x,
-	          parent->base.geometry.y + rect.y);
+	static const struct view_handler_impl handler = { .move = move_popup };
+	popup->parent_handler.impl = &handler;
+	wl_list_insert(&parent->base.handlers, &popup->parent_handler.link);
+	popup->parent_destroy.notify = detach_popup;
+	wl_signal_add(&parent->destroy_signal, &popup->parent_destroy);
+	move_popup(&popup->parent_handler);
 	xdg_popup_send_configure(popup->resource, rect.x, rect.y, rect.width, rect.height);
 	xdg_surface_send_configure(popup->xdg_surface->resource,
 	                           wl_display_next_serial(swc.display));

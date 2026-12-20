@@ -1240,6 +1240,23 @@ raise_window(struct compositor_view *view)
 		return;
 	}
 
+	/* A group already contiguous just below the overlays needs no damage. */
+	struct wl_list *last = insert_after;
+	bool ordered = true;
+	wl_list_for_each(other, &compositor.views, link) {
+		if (window_view(other) == view) {
+			if (other->link.prev != last)
+				ordered = false;
+			last = &other->link;
+		} else if (other->stack_layer > STACK_LAYER_NORMAL || other->always_top) {
+			if (last != insert_after)
+				ordered = false;
+			insert_after = last = &other->link;
+		}
+	}
+	if (ordered)
+		return;
+
 	/* Preserve the committed stacking order, including subsurfaces above
 	 * and below the parent. During show() its children are still hidden. */
 	wl_list_init(&group);
@@ -1252,8 +1269,6 @@ raise_window(struct compositor_view *view)
 				damage_view(other);
 				screens |= other->base.screens;
 			}
-		} else if (other->stack_layer > STACK_LAYER_NORMAL || other->always_top) {
-			insert_after = &other->link;
 		}
 	}
 	wl_list_insert_list(insert_after, &group);

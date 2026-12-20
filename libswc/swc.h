@@ -269,6 +269,9 @@ struct swc_window_handler {
 	 * the interactive resize will be honored.
 	 */
 	void (*resize)(void *data);
+
+	/* Committed XDG size constraints changed. */
+	void (*constraints_changed)(void *data);
 };
 
 struct swc_window {
