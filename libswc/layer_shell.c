@@ -480,11 +480,14 @@ destroy_layer_surface(struct wl_resource *resource)
 {
 	struct layer_surface *surface = wl_resource_get_user_data(resource);
 	bool had_screen = surface->screen != NULL;
+	bool focused = swc.seat->keyboard->focus.view == surface->view;
 
 	wl_list_remove(&surface->surface_destroy_listener.link);
 	wl_list_remove(&surface->surface_commit_listener.link);
 	wl_list_remove(&surface->modifier.link);
 	compositor_view_destroy(surface->view);
+	if (focused && swc.manager->restore_focus)
+		swc.manager->restore_focus();
 	if (had_screen) {
 		screen_update_usable_geometry(surface->screen);
 	}

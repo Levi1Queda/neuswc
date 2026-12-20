@@ -202,7 +202,7 @@ handle_axis(struct pointer_handler *handler, uint32_t time,
 	}
 
 	if (!delta120 && value) {
-		delta120 = (int32_t)(wl_fixed_to_double(value) * 120.0);
+		delta120 = (int32_t)(wl_fixed_to_double(value) * 12.0);
 		if (!delta120) {
 			delta120 = value > 0 ? 1 : -1;
 		}

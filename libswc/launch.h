@@ -32,6 +32,8 @@ void
 launch_finalize(void);
 int
 launch_open_device(const char *path, int flags);
+void
+launch_close_device(int fd);
 bool
 launch_activate_vt(unsigned vt);
 

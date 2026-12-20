@@ -33,7 +33,9 @@ extern "C" {
 #endif
 
 struct libinput_device;
+struct libinput_event;
 struct wl_display;
+struct wl_resource;
 struct wl_event_loop;
 struct wld_buffer;
 
@@ -646,6 +648,12 @@ struct swc_manager {
 	 * Called when the session gets deactivated.
 	 */
 	void (*deactivate)(void);
+
+	void (*output_bound)(struct swc_screen *, struct wl_resource *);
+	void (*click)(struct swc_window *);
+	void (*swipe)(struct libinput_event *);
+	void (*restore_focus)(void);
+	void (*fullscreen)(struct swc_window *, bool);
 };
 
 /**

@@ -215,7 +215,7 @@ open_restricted(const char *path, int flags, void *user_data)
 static void
 close_restricted(int fd, void *user_data)
 {
-	close(fd);
+	launch_close_device(fd);
 }
 
 const struct libinput_interface libinput_interface = {
@@ -272,6 +272,12 @@ handle_libinput_data(int fd, uint32_t mask, void *data)
 			if (swc.manager->new_device) {
 				swc.manager->new_device(device);
 			}
+			break;
+		case LIBINPUT_EVENT_GESTURE_SWIPE_BEGIN:
+		case LIBINPUT_EVENT_GESTURE_SWIPE_UPDATE:
+		case LIBINPUT_EVENT_GESTURE_SWIPE_END:
+			if (swc.manager->swipe)
+				swc.manager->swipe(generic_event);
 			break;
 		case LIBINPUT_EVENT_KEYBOARD_KEY:
 			event.k = libinput_event_get_keyboard_event(generic_event);
@@ -419,6 +425,7 @@ initialize_libinput(struct seat *seat)
 		goto error2;
 	}
 
+	wl_event_source_check(seat->libinput_source);
 	if (!swc.active) {
 		libinput_suspend(seat->libinput);
 	}
