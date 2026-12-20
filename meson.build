@@ -1,5 +1,5 @@
 project('swc', 'c',
-  version: '0.0',
+  version: '0.1.0',
   meson_version: '>=1.7.99',
   license: 'MIT',
   default_options: [
