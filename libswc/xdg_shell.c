@@ -229,6 +229,7 @@ destroy_toplevel(struct wl_resource *resource)
 	struct xdg_toplevel *toplevel = wl_resource_get_user_data(resource);
 
 	window_finalize(&toplevel->window);
+	wl_array_release(&toplevel->states);
 	free(toplevel);
 }
 
@@ -281,6 +282,9 @@ send_configure(struct xdg_toplevel *toplevel, int32_t width, int32_t height)
 		height = toplevel->window.configure.height;
 	}
 
+	if (toplevel->window.configure.pending) {
+		toplevel->xdg_surface->configure_serial = serial;
+	}
 	xdg_toplevel_send_configure(toplevel->resource, width, height,
 	                            &toplevel->states);
 	xdg_surface_send_configure(toplevel->xdg_surface->resource, serial);
@@ -307,8 +311,8 @@ focus(struct window *window)
 
 	add_state(toplevel, XDG_TOPLEVEL_STATE_ACTIVATED);
 	/* dont send  0x0 on focus change */
-	send_configure(toplevel, width ? (int32_t)width : -1,
-	               height ? (int32_t)height : -1);
+	send_configure(toplevel, width && !window->configure.pending ? (int32_t)width : -1,
+	               height && !window->configure.pending ? (int32_t)height : -1);
 }
 
 static void
@@ -319,8 +323,8 @@ unfocus(struct window *window)
 	uint32_t height = window->view->base.geometry.height;
 
 	remove_state(toplevel, XDG_TOPLEVEL_STATE_ACTIVATED);
-	send_configure(toplevel, width ? (int32_t)width : -1,
-	               height ? (int32_t)height : -1);
+	send_configure(toplevel, width && !window->configure.pending ? (int32_t)width : -1,
+	               height && !window->configure.pending ? (int32_t)height : -1);
 }
 
 static void
@@ -453,11 +457,17 @@ static void
 set_fullscreen(struct wl_client *client, struct wl_resource *resource,
                struct wl_resource *output)
 {
+	struct xdg_toplevel *toplevel = wl_resource_get_user_data(resource);
+	if (swc.manager->fullscreen)
+		swc.manager->fullscreen(&toplevel->window.base, true);
 }
 
 static void
 unset_fullscreen(struct wl_client *client, struct wl_resource *resource)
 {
+	struct xdg_toplevel *toplevel = wl_resource_get_user_data(resource);
+	if (swc.manager->fullscreen)
+		swc.manager->fullscreen(&toplevel->window.base, false);
 }
 
 static void
@@ -630,7 +640,7 @@ get_popup(struct wl_client *client, struct wl_resource *resource, uint32_t id,
           struct wl_resource *positioner_resource)
 {
 	struct xdg_surface *xdg_surface = wl_resource_get_user_data(resource);
-	struct xdg_surface *parent = wl_resource_get_user_data(parent_resource);
+	struct xdg_surface *parent = parent_resource ? wl_resource_get_user_data(parent_resource) : NULL;
 	struct xdg_positioner *positioner =
 	    wl_resource_get_user_data(positioner_resource);
 	struct xdg_popup *popup;
@@ -643,6 +653,11 @@ get_popup(struct wl_client *client, struct wl_resource *resource, uint32_t id,
 	if (xdg_surface->surface->role) {
 		wl_resource_post_error(resource, XDG_WM_BASE_ERROR_ROLE,
 		                       "surface already has a role");
+		return;
+	}
+	if (!parent) {
+		wl_resource_post_error(resource, XDG_WM_BASE_ERROR_INVALID_POPUP_PARENT,
+		                       "popup needs a parent");
 		return;
 	}
 	popup = xdg_popup_new(client, wl_resource_get_version(resource), id,
@@ -663,7 +678,8 @@ ack_configure(struct wl_client *client, struct wl_resource *resource,
 	struct xdg_surface *xdg_surface = wl_resource_get_user_data(resource);
 	struct window *window;
 
-	if (!xdg_surface->role) {
+	if (!xdg_surface->role || !wl_resource_instance_of(xdg_surface->role,
+	        &xdg_toplevel_interface, &toplevel_impl)) {
 		return;
 	}
 	window = wl_resource_get_user_data(xdg_surface->role);
@@ -742,7 +758,7 @@ xdg_surface_new(struct wl_client *client, uint32_t version, uint32_t id,
 {
 	struct xdg_surface *xdg_surface;
 
-	xdg_surface = malloc(sizeof(*xdg_surface));
+	xdg_surface = calloc(1, sizeof(*xdg_surface));
 	if (!xdg_surface) {
 		goto error0;
 	}

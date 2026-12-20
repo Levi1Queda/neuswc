@@ -95,7 +95,7 @@ subsurface_update_visibility(struct subsurface *subsurface)
 	}
 
 	if (subsurface->added && parent_view->visible &&
-	    subsurface->surface->state.buffer) {
+	    view->base.buffer) {
 		compositor_view_show(view);
 	} else {
 		compositor_view_hide(view);

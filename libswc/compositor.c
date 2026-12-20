@@ -1229,58 +1229,32 @@ window_view(struct compositor_view *view)
 void
 raise_window(struct compositor_view *view)
 {
-	struct compositor_view *other, *top_window;
-	struct wl_list *insert_after;
-	uint32_t screens;
+	struct compositor_view *other, *next;
+	struct wl_list group, *insert_after = &compositor.views;
+	uint32_t screens = 0;
 
 	view = window_view(view);
 	if (!view || !view->visible) {
 		return;
 	}
 
-	top_window = NULL;
-	insert_after = &compositor.views;
-	wl_list_for_each(other, &compositor.views, link)
+	/* Preserve the committed stacking order, including subsurfaces above
+	 * and below the parent. During show() its children are still hidden. */
+	wl_list_init(&group);
+	wl_list_for_each_safe(other, next, &compositor.views, link)
 	{
-		if (other == view) {
-			continue;
-		}
-
-		if (!other->visible) {
-			continue;
-		}
-
-		if (other->stack_layer > STACK_LAYER_NORMAL ||
-		    other->always_top) {
+		if (window_view(other) == view) {
+			wl_list_remove(&other->link);
+			wl_list_insert(group.prev, &other->link);
+			if (other->visible) {
+				damage_view(other);
+				screens |= other->base.screens;
+			}
+		} else if (other->stack_layer > STACK_LAYER_NORMAL || other->always_top) {
 			insert_after = &other->link;
-			continue;
 		}
-
-		if (other->stack_layer < STACK_LAYER_NORMAL) {
-			break;
-		}
-
-		if (other->window) {
-			top_window = other;
-			break;
-		}
-		insert_after = &other->link;
 	}
-
-	if (view == top_window) {
-		return;
-	}
-
-	screens = view->base.screens;
-
-	wl_list_remove(&view->link);
-	wl_list_insert(insert_after, &view->link);
-
-	view->border.damaged_border1 = true;
-	pixman_region32_union_rect(&compositor.damage, &compositor.damage,
-	                           view->extents.x1, view->extents.y1,
-	                           span_u32(view->extents.x1, view->extents.x2),
-	                           span_u32(view->extents.y1, view->extents.y2));
+	wl_list_insert_list(insert_after, &group);
 	schedule_updates(screens);
 }
 
@@ -1472,8 +1446,20 @@ compositor_create_view(struct surface *surface)
 void
 compositor_view_destroy(struct compositor_view *view)
 {
+	struct compositor_view *other;
+	struct subsurface *child;
+
 	wl_signal_emit(&view->destroy_signal, NULL);
 	compositor_view_hide(view);
+	/* The role (and view) can go away before the wl_surface. */
+	wl_list_for_each(other, &compositor.views, link) {
+		if (other->parent == view)
+			other->parent = NULL;
+	}
+	wl_list_for_each(child, &view->surface->subsurfaces, link) {
+		wl_list_remove(&child->parent_view_handler.link);
+		wl_list_init(&child->parent_view_handler.link);
+	}
 	surface_set_view(view->surface, NULL);
 	view_finalize(&view->base);
 	decor_view_finalize(view);
@@ -1485,7 +1471,7 @@ compositor_view_destroy(struct compositor_view *view)
 struct compositor_view *
 compositor_view(struct view *view)
 {
-	return view->impl == &view_impl ? (struct compositor_view *)view : NULL;
+	return view && view->impl == &view_impl ? (struct compositor_view *)view : NULL;
 }
 
 void
@@ -1542,7 +1528,7 @@ compositor_view_show(struct compositor_view *view)
 
 	subsurface = view->surface ? view->surface->subsurface : NULL;
 	if (subsurface) {
-		if (!subsurface->added || !view->surface->state.buffer) {
+		if (!subsurface->added || !view->base.buffer) {
 			return;
 		}
 	}
@@ -1845,6 +1831,9 @@ perform_update(void *data)
 	DEBUG("Performing update\n");
 
 	compositor.updating = true;
+	/* A column can move under a stationary pointer. */
+	if (swc.seat)
+		handle_motion(NULL, 0, swc.seat->pointer->x, swc.seat->pointer->y);
 	calculate_damage();
 
 	wl_list_for_each(screen, &swc.screens, link) update_screen(screen);
@@ -1891,6 +1880,9 @@ handle_button(struct pointer_handler *handler, uint32_t time,
 
 	pointer_set_focus(swc.seat->pointer, view);
 	raise_window(view);
+	view = window_view(view);
+	if (view && swc.manager->click)
+		swc.manager->click(&view->window->base);
 
 	return false;
 }

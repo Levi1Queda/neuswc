@@ -302,8 +302,9 @@ swc_window_set_position(struct swc_window *base, int32_t x, int32_t y)
 	window->move.y = y;
 	window->move.pending = true;
 
-	/* If we don't have a configure pending, perform the move now. */
-	if (!window->configure.pending) {
+	/* A mapped client can acknowledge a size without attaching another
+	 * buffer (e.g. at its minimum width). Never stall scrolling on that. */
+	if (!window->configure.pending || window->view->base.buffer) {
 		flush(window);
 	}
 }
@@ -544,6 +545,7 @@ window_initialize(struct window *window, const struct window_impl *impl,
 	    .button = handle_button,
 	};
 	window->configure.pending = false;
+	window->configure.acknowledged = false;
 	window->configure.width = 0;
 	window->configure.height = 0;
 	window->resize.interaction.active = false;
@@ -619,12 +621,13 @@ window_set_app_id(struct window *window, const char *app_id)
 void
 window_set_parent(struct window *window, struct window *parent)
 {
-	if (window->base.parent == &parent->base) {
+	struct swc_window *base = parent ? &parent->base : NULL;
+	if (window->base.parent == base) {
 		return;
 	}
 
-	compositor_view_set_parent(window->view, parent->view);
-	window->base.parent = &parent->base;
+	/* Managed toplevels have independent visibility, even across workspaces. */
+	window->base.parent = base;
 
 	if (window->handler->parent_changed) {
 		window->handler->parent_changed(window->handler_data);
