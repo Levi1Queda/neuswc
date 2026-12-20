@@ -35,6 +35,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h>
 
 #define min(a, b) ((a) < (b) ? (a) : (b))
 #define max(a, b) ((a) > (b) ? (a) : (b))
@@ -303,11 +304,11 @@ struct reconstructed_glyph {
 	int32_t width, height;
 	int32_t hotspot_x, hotspot_y;
 	size_t offset;
-	char *name;
+	const char *name;
 };
 
 static void
-reconstruct_glyph(struct glyph *cursor, struct glyph *mask, char *name,
+reconstruct_glyph(struct glyph *cursor, struct glyph *mask, const char *name,
                   struct reconstructed_glyph *glyph)
 {
 	int minx = min(-cursor->hotx, -mask->hotx);
@@ -319,7 +320,7 @@ reconstruct_glyph(struct glyph *cursor, struct glyph *mask, char *name,
 	int width = maxx - minx;
 	int height = maxy - miny;
 
-	glyph->name = strdup(name);
+	glyph->name = name;
 	glyph->width = width;
 	glyph->height = height;
 	glyph->hotspot_x = -minx;
@@ -485,8 +486,8 @@ static void
 output_interesting_cursors(FILE *file)
 {
 	int i;
-	int n = sizeof(interesting_cursors) / sizeof(interesting_cursors[0]);
-	struct reconstructed_glyph *glyphs = malloc(n * sizeof(*glyphs));
+	enum { n = sizeof(interesting_cursors) / sizeof(interesting_cursors[0]) };
+	struct reconstructed_glyph glyphs[n];
 
 	for (i = 0; i < n; ++i) {
 		struct glyph *cursor, *mask;
@@ -526,17 +527,43 @@ main(int argc, char *argv[])
 	int fd = open(argv[1], O_RDONLY);
 	struct stat filestat;
 
-	fstat(fd, &filestat);
-
+	if (fd < 0) {
+		perror(argv[1]);
+		return EXIT_FAILURE;
+	}
+	if (fstat(fd, &filestat) < 0) {
+		perror(argv[1]);
+		close(fd);
+		return EXIT_FAILURE;
+	}
 	void *fontbuf = mmap(NULL, filestat.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+	if (fontbuf == MAP_FAILED) {
+		perror(argv[1]);
+		close(fd);
+		return EXIT_FAILURE;
+	}
+	close(fd);
+	FILE *file = fopen(argv[2], "w");
+	if (!file) {
+		perror(argv[2]);
+		munmap(fontbuf, filestat.st_size);
+		return EXIT_FAILURE;
+	}
 
 	handle_pcf(fontbuf);
-
 	init_data_buffer();
-
-	FILE *file = fopen(argv[2], "w");
 	output_interesting_cursors(file);
-	fclose(file);
 
+	free(data_buffer.data);
+	for (int i = 0; i < extracted_font.count; ++i)
+		free(extracted_font.glyphs[i].name);
+	free(extracted_font.glyphs);
+	munmap(fontbuf, filestat.st_size);
+
+	int failed = ferror(file);
+	if (fclose(file) != 0 || failed) {
+		fprintf(stderr, "Failed to write %s\n", argv[2]);
+		return EXIT_FAILURE;
+	}
 	return EXIT_SUCCESS;
 }
