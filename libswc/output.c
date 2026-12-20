@@ -68,8 +68,8 @@ bind_output(struct wl_client *client, void *data, uint32_t version, uint32_t id)
 		wl_output_send_scale(resource, 1);
 		wl_output_send_done(resource);
 	}
-	if (swc.manager->output_bound)
-		swc.manager->output_bound(&screen->base, resource);
+	if (swc.extensions->output_bound)
+		swc.extensions->output_bound(&screen->base, resource);
 }
 
 #ifdef ENABLE_DRM

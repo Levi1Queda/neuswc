@@ -63,6 +63,7 @@ libswc_lib = library(
 
 # Allows other meson projects to use libswc
 libswc = declare_dependency(
+	include_directories: include_directories('.'),
 	link_with: libswc_lib,
 	dependencies: requires + requires_private,
 )

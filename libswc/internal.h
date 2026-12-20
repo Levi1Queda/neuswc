@@ -36,6 +36,7 @@ struct swc {
 	struct wl_display *display;
 	struct wl_event_loop *event_loop;
 	const struct swc_manager *manager;
+	const struct swc_extensions *extensions;
 	struct wl_signal event_signal;
 	bool active;
 

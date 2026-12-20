@@ -276,8 +276,8 @@ handle_libinput_data(int fd, uint32_t mask, void *data)
 		case LIBINPUT_EVENT_GESTURE_SWIPE_BEGIN:
 		case LIBINPUT_EVENT_GESTURE_SWIPE_UPDATE:
 		case LIBINPUT_EVENT_GESTURE_SWIPE_END:
-			if (swc.manager->swipe)
-				swc.manager->swipe(generic_event);
+			if (swc.extensions->swipe)
+				swc.extensions->swipe(generic_event);
 			break;
 		case LIBINPUT_EVENT_KEYBOARD_KEY:
 			event.k = libinput_event_get_keyboard_event(generic_event);

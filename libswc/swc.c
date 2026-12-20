@@ -170,6 +170,18 @@ EXPORT bool
 swc_initialize(struct wl_display *display, struct wl_event_loop *event_loop,
                const struct swc_manager *manager)
 {
+	return swc_initialize_with_extensions(display, event_loop, manager, NULL);
+}
+
+EXPORT bool
+swc_initialize_with_extensions(struct wl_display *display,
+                               struct wl_event_loop *event_loop,
+                               const struct swc_manager *manager,
+                               const struct swc_extensions *extensions)
+{
+	static const struct swc_extensions defaults = {0};
+
+	swc.extensions = extensions ? extensions : &defaults;
 	swc.display = display;
 	swc.event_loop =
 	    event_loop ? event_loop : wl_display_get_event_loop(display);
@@ -290,16 +302,18 @@ swc_initialize(struct wl_display *display, struct wl_event_loop *event_loop,
 	swc.xdg_output_manager = xdg_output_manager_create(display);
 	if (!swc.xdg_output_manager) {
 		ERROR("Could not initialize XDG output manager\n");
-		goto error17;
+		goto error18;
 	}
 
 	setup_compositor();
 
 	return true;
 
-error17:
+error18:
 	wl_global_destroy(swc.select_manager);
+error17:
 #ifdef ENABLE_XWAYLAND
+	xserver_finalize();
 error16:
 #endif
 	wl_global_destroy(swc.snap_manager);
@@ -352,6 +366,7 @@ swc_finalize(void)
 	wl_global_destroy(swc.select_manager);
 	wl_global_destroy(swc.panel_manager);
 	wl_global_destroy(swc.layer_shell);
+	wl_global_destroy(swc.kde_decoration_manager);
 	wl_global_destroy(swc.xdg_decoration_manager);
 	wl_global_destroy(swc.xdg_shell);
 	wl_global_destroy(swc.shell);
@@ -359,6 +374,7 @@ swc_finalize(void)
 	wl_global_destroy(swc.data_device_manager);
 	compositor_finalize();
 	screens_finalize();
+	wl_global_destroy(swc.subcompositor);
 	bindings_finalize();
 	shm_destroy(swc.shm);
 #ifdef ENABLE_DRM

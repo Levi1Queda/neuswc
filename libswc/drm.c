@@ -205,8 +205,8 @@ find_available_crtc(drmModeRes *resources, drmModeConnector *connector,
 		possible_crtcs = encoder->possible_crtcs;
 		drmModeFreeEncoder(encoder);
 
-		for (j = 0; j < resources->count_crtcs; ++j) {
-			if ((possible_crtcs & (1 << j)) && !(taken_crtcs & (1 << j))) {
+		for (j = 0; j < resources->count_crtcs && j < 32; ++j) {
+			if ((possible_crtcs & (1u << j)) && !(taken_crtcs & (1u << j))) {
 				*crtc_index = j;
 				return true;
 			}
@@ -347,6 +347,7 @@ error2:
 	wld_destroy_context(swc.drm->context);
 error1:
 	free(drm.path);
+	drm.path = NULL;
 	launch_close_device(swc.drm->fd);
 error0:
 	return false;
@@ -355,13 +356,19 @@ error0:
 void
 drm_finalize(void)
 {
+	if (drm.dmabuf) {
+		wl_global_destroy(drm.dmabuf);
+		drm.dmabuf = NULL;
+	}
 	if (drm.global) {
 		wl_global_destroy(drm.global);
+		drm.global = NULL;
 	}
 	wl_event_source_remove(drm.event_source);
 	wld_destroy_renderer(swc.drm->renderer);
 	wld_destroy_context(swc.drm->context);
 	free(drm.path);
+	drm.path = NULL;
 	launch_close_device(swc.drm->fd);
 }
 
@@ -412,7 +419,7 @@ drm_create_screens(struct wl_list *screens)
 			wl_list_for_each(plane, &planes, link)
 			{
 				if (plane->type == DRM_PLANE_TYPE_CURSOR &&
-				    plane->possible_crtcs & 1 << crtc_index) {
+				    plane->possible_crtcs & 1u << crtc_index) {
 					cursor_plane = plane;
 					break;
 				}
@@ -435,7 +442,7 @@ drm_create_screens(struct wl_list *screens)
 			}
 			wl_list_remove(&cursor_plane->link);
 			output->screen->id = crtc_index;
-			taken_crtcs |= 1 << crtc_index;
+			taken_crtcs |= 1u << crtc_index;
 
 			wl_list_insert(screens, &output->screen->link);
 		}

@@ -1887,8 +1887,8 @@ handle_button(struct pointer_handler *handler, uint32_t time,
 	pointer_set_focus(swc.seat->pointer, view);
 	raise_window(view);
 	view = window_view(view);
-	if (view && swc.manager->click)
-		swc.manager->click(&view->window->base);
+	if (view && swc.extensions->click)
+		swc.extensions->click(&view->window->base);
 
 	return false;
 }

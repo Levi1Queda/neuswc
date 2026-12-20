@@ -62,6 +62,8 @@ struct xdg_popup {
 	struct wl_resource *resource;
 	struct xdg_surface *xdg_surface;
 	struct xdg_positioner positioner;
+	struct wl_listener initial_commit;
+	bool parent_assigned;
 	struct compositor_view *view;
 };
 
@@ -270,7 +272,7 @@ remove_state(struct xdg_toplevel *toplevel, uint32_t state)
 	return false;
 }
 
-static uint32_t
+static void
 send_configure(struct xdg_toplevel *toplevel, int32_t width, int32_t height)
 {
 	uint32_t serial = wl_display_next_serial(swc.display);
@@ -282,14 +284,10 @@ send_configure(struct xdg_toplevel *toplevel, int32_t width, int32_t height)
 		height = toplevel->window.configure.height;
 	}
 
-	if (toplevel->window.configure.pending) {
-		toplevel->xdg_surface->configure_serial = serial;
-	}
+	toplevel->xdg_surface->configure_serial = serial;
 	xdg_toplevel_send_configure(toplevel->resource, width, height,
 	                            &toplevel->states);
 	xdg_surface_send_configure(toplevel->xdg_surface->resource, serial);
-
-	return serial;
 }
 
 static void
@@ -298,8 +296,7 @@ configure(struct window *window, uint32_t width, uint32_t height)
 	struct xdg_toplevel *toplevel = wl_container_of(window, toplevel, window);
 
 	window->configure.acknowledged = false;
-	toplevel->xdg_surface->configure_serial =
-	    send_configure(toplevel, width, height);
+	send_configure(toplevel, width, height);
 }
 
 static void
@@ -454,20 +451,30 @@ unset_maximized(struct wl_client *client, struct wl_resource *resource)
 }
 
 static void
+request_fullscreen(struct wl_resource *resource, bool enabled)
+{
+	struct xdg_toplevel *toplevel = wl_resource_get_user_data(resource);
+	uint32_t serial = toplevel->xdg_surface->configure_serial;
+
+	if (swc.extensions->fullscreen)
+		swc.extensions->fullscreen(&toplevel->window.base, enabled);
+
+	/* Even a repeated or declined request requires a configure reply. */
+	if (serial == toplevel->xdg_surface->configure_serial)
+		send_configure(toplevel, -1, -1);
+}
+
+static void
 set_fullscreen(struct wl_client *client, struct wl_resource *resource,
                struct wl_resource *output)
 {
-	struct xdg_toplevel *toplevel = wl_resource_get_user_data(resource);
-	if (swc.manager->fullscreen)
-		swc.manager->fullscreen(&toplevel->window.base, true);
+	request_fullscreen(resource, true);
 }
 
 static void
 unset_fullscreen(struct wl_client *client, struct wl_resource *resource)
 {
-	struct xdg_toplevel *toplevel = wl_resource_get_user_data(resource);
-	if (swc.manager->fullscreen)
-		swc.manager->fullscreen(&toplevel->window.base, false);
+	request_fullscreen(resource, false);
 }
 
 static void
@@ -524,8 +531,8 @@ xdg_toplevel_new(struct wl_client *client, uint32_t version, uint32_t id,
 
 error2:
 	wl_resource_destroy(toplevel->resource);
-	free(toplevel);
 error1:
+	free(toplevel);
 error0:
 	return NULL;
 }
@@ -536,6 +543,7 @@ destroy_popup(struct wl_resource *resource)
 {
 	struct xdg_popup *popup = wl_resource_get_user_data(resource);
 
+	wl_list_remove(&popup->initial_commit.link);
 	compositor_view_destroy(popup->view);
 	free(popup);
 }
@@ -551,21 +559,51 @@ static const struct xdg_popup_interface popup_impl = {
     .grab = grab,
 };
 
+/* Layer-shell assigns its parent after get_popup, before the first commit. */
+void
+xdg_popup_set_parent(struct wl_resource *resource, struct compositor_view *parent)
+{
+	struct xdg_popup *popup = wl_resource_get_user_data(resource);
+	if (popup->parent_assigned) {
+		wl_resource_post_error(popup->xdg_surface->resource, XDG_SURFACE_ERROR_ALREADY_CONSTRUCTED,
+		                       "popup already has a parent");
+		return;
+	}
+	popup->parent_assigned = true;
+	popup->view->always_top = parent->always_top;
+	compositor_view_set_stack_layer(popup->view, parent->stack_layer, true);
+	compositor_view_set_parent(popup->view, parent);
+}
+
+static void
+popup_initial_commit(struct wl_listener *listener, void *data)
+{
+	struct xdg_popup *popup = wl_container_of(listener, popup, initial_commit);
+	struct compositor_view *parent = popup->view->parent;
+	struct swc_rectangle rect = calculate_position(&popup->positioner);
+
+	wl_list_remove(&listener->link);
+	wl_list_init(&listener->link);
+	if (!parent) {
+		wl_resource_post_error(popup->xdg_surface->resource,
+		                       XDG_SURFACE_ERROR_NOT_CONSTRUCTED, "popup needs a parent");
+		return;
+	}
+	view_move(&popup->view->base, parent->base.geometry.x + rect.x,
+	          parent->base.geometry.y + rect.y);
+	xdg_popup_send_configure(popup->resource, rect.x, rect.y, rect.width, rect.height);
+	xdg_surface_send_configure(popup->xdg_surface->resource,
+	                           wl_display_next_serial(swc.display));
+}
+
 static struct xdg_popup *
 xdg_popup_new(struct wl_client *client, uint32_t version, uint32_t id,
               struct xdg_surface *xdg_surface, struct xdg_surface *parent,
               struct xdg_positioner *positioner)
 {
 	struct xdg_popup *popup;
-	struct compositor_view *parent_view =
-	    compositor_view(parent->surface->view);
-	uint32_t serial = wl_display_next_serial(swc.display);
-	struct swc_rectangle rect;
 
-	if (!parent_view) {
-		goto error0;
-	}
-	popup = malloc(sizeof(*popup));
+	popup = calloc(1, sizeof(*popup));
 	if (!popup) {
 		goto error0;
 	}
@@ -581,26 +619,22 @@ xdg_popup_new(struct wl_client *client, uint32_t version, uint32_t id,
 	}
 	popup->view = compositor_create_view(xdg_surface->surface);
 	if (!popup->view) {
-		goto error3;
+		goto error2;
 	}
 	wl_resource_set_implementation(popup->resource, &popup_impl, popup,
 	                               &destroy_popup);
 
-	rect = calculate_position(positioner);
-	compositor_view_set_parent(popup->view, parent_view);
-	view_move(&popup->view->base, parent_view->base.geometry.x + rect.x,
-	          parent_view->base.geometry.y + rect.y);
-	xdg_popup_send_configure(popup->resource, rect.x, rect.y, rect.width,
-	                         rect.height);
-	xdg_surface_send_configure(xdg_surface->resource, serial);
+	popup->initial_commit.notify = popup_initial_commit;
+	wl_signal_add(&xdg_surface->surface->signal.commit, &popup->initial_commit);
+	if (parent)
+		xdg_popup_set_parent(popup->resource, compositor_view(parent->surface->view));
 
 	return popup;
 
-error3:
-	wl_resource_destroy(popup->resource);
 error2:
-	free(popup);
+	wl_resource_destroy(popup->resource);
 error1:
+	free(popup);
 error0:
 	return NULL;
 }
@@ -655,9 +689,9 @@ get_popup(struct wl_client *client, struct wl_resource *resource, uint32_t id,
 		                       "surface already has a role");
 		return;
 	}
-	if (!parent) {
-		wl_resource_post_error(resource, XDG_WM_BASE_ERROR_INVALID_POPUP_PARENT,
-		                       "popup needs a parent");
+	if (parent && !compositor_view(parent->surface->view)) {
+		wl_resource_post_error(resource, XDG_SURFACE_ERROR_NOT_CONSTRUCTED,
+		                       "popup parent has no view");
 		return;
 	}
 	popup = xdg_popup_new(client, wl_resource_get_version(resource), id,

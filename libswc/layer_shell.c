@@ -9,6 +9,7 @@
 #include "surface.h"
 #include "util.h"
 #include "view.h"
+#include "xdg_shell.h"
 
 #include "wlr-layer-shell-unstable-v1-server-protocol.h"
 #include <assert.h>
@@ -308,9 +309,9 @@ static void
 get_popup(struct wl_client *client, struct wl_resource *resource,
           struct wl_resource *popup)
 {
-	(void)client;
-	(void)resource;
-	(void)popup;
+	struct layer_surface *surface = wl_resource_get_user_data(resource);
+
+	xdg_popup_set_parent(popup, surface->view);
 }
 
 static void
@@ -486,8 +487,8 @@ destroy_layer_surface(struct wl_resource *resource)
 	wl_list_remove(&surface->surface_commit_listener.link);
 	wl_list_remove(&surface->modifier.link);
 	compositor_view_destroy(surface->view);
-	if (focused && swc.manager->restore_focus)
-		swc.manager->restore_focus();
+	if (focused && swc.extensions->restore_focus)
+		swc.extensions->restore_focus();
 	if (had_screen) {
 		screen_update_usable_geometry(surface->screen);
 	}

@@ -135,13 +135,18 @@ enter(struct input_focus_handler *handler, struct wl_list *resources,
 		return;
 	}
 	serial = wl_display_next_serial(swc.display);
-	/* do based on buffer origin, holy fuck */
+	/* Pointer coordinates are relative to the buffer origin. */
 	origin_x = view->base.geometry.x - view->buffer_offset_x;
 	origin_y = view->base.geometry.y - view->buffer_offset_y;
 	surface_x = pointer->x - wl_fixed_from_int(origin_x);
 	surface_y = pointer->y - wl_fixed_from_int(origin_y);
-	wl_resource_for_each(resource, resources) wl_pointer_send_enter(
-	    resource, serial, view->surface->resource, surface_x, surface_y);
+	/* Focus can also change during a repaint, outside a hardware frame. */
+	wl_resource_for_each(resource, resources) {
+		wl_pointer_send_enter(resource, serial, view->surface->resource,
+		                      surface_x, surface_y);
+		if (wl_resource_get_version(resource) >= WL_POINTER_FRAME_SINCE_VERSION)
+			wl_pointer_send_frame(resource);
+	}
 }
 
 static void
@@ -152,8 +157,11 @@ leave(struct input_focus_handler *handler, struct wl_list *resources,
 	uint32_t serial;
 
 	serial = wl_display_next_serial(swc.display);
-	wl_resource_for_each(resource, resources)
-	    wl_pointer_send_leave(resource, serial, view->surface->resource);
+	wl_resource_for_each(resource, resources) {
+		wl_pointer_send_leave(resource, serial, view->surface->resource);
+		if (wl_resource_get_version(resource) >= WL_POINTER_FRAME_SINCE_VERSION)
+			wl_pointer_send_frame(resource);
+	}
 }
 
 static void

@@ -648,12 +648,20 @@ struct swc_manager {
 	 * Called when the session gets deactivated.
 	 */
 	void (*deactivate)(void);
+};
 
-	void (*output_bound)(struct swc_screen *, struct wl_resource *);
-	void (*click)(struct swc_window *);
-	void (*swipe)(struct libinput_event *);
+/** Optional callbacks, separate from the original swc_manager ABI. */
+struct swc_extensions {
+	/** A client bound this output and received its initial state. */
+	void (*output_bound)(struct swc_screen *screen, struct wl_resource *output);
+	/** A pointer button was pressed on a managed window or its child. */
+	void (*click)(struct swc_window *window);
+	/** Borrowed libinput swipe event, valid only during this call. */
+	void (*swipe)(struct libinput_event *event);
+	/** The layer surface holding keyboard focus was destroyed. */
 	void (*restore_focus)(void);
-	void (*fullscreen)(struct swc_window *, bool);
+	/** A client requested a fullscreen state change. The manager decides. */
+	void (*fullscreen)(struct swc_window *window, bool enabled);
 };
 
 /**
@@ -663,6 +671,16 @@ struct swc_manager {
 bool
 swc_initialize(struct wl_display *display, struct wl_event_loop *event_loop,
                const struct swc_manager *manager);
+
+/**
+ * Like swc_initialize, with additional optional callbacks. Both callback
+ * tables must remain valid until swc_finalize. Unused fields must be NULL.
+ */
+bool
+swc_initialize_with_extensions(struct wl_display *display,
+                               struct wl_event_loop *event_loop,
+                               const struct swc_manager *manager,
+                               const struct swc_extensions *extensions);
 
 /**
  * Stops the compositor, releasing any used resources.
