@@ -1,6 +1,9 @@
 neuswc
 ------
 
+> This fork tracks the changes needed by [sweetWL](https://github.com/Levi1Queda/sweetwl) for input, window management, seat access and resource cleanup. See [upstream neuswc](https://git.sr.ht/~shrub900/neuswc) for the original library.
+
+
 neuswc is a fork of [swc](https://github.com/michaelforney/swc/) created by [wayland.fyi](https://wayland.fyi). it provides an easy C library interface to make a wayland compositor. it is much smaller than alternatives like wlroots, and easier to use. it is also portable to linux, freebsd, netbsd, and openbsd. if you want to help with that (or anything else) submit a patch to the [mailing list](https://lists.sr.ht/~shrub900/neuswc)
 
 you can view a list of some compositors made with neuswc at the [wayland.fyi website.](https://wayland.fyi)
