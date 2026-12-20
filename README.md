@@ -1,70 +1,61 @@
-neuswc
-------
+# neuswc for sweetWL
 
-> This fork tracks the changes needed by [sweetWL](https://github.com/Levi1Queda/sweetwl) for input, window management, seat access and resource cleanup. See [upstream neuswc](https://git.sr.ht/~shrub900/neuswc) for the original library.
+A fork of [neuswc](https://git.sr.ht/~shrub900/neuswc), the C library
+that [sweetWL](https://github.com/Levi1Queda/sweetwl) uses to build a
+Wayland compositor. This repository contains the library. Window layout,
+workspaces, key bindings and the libseat session backend live in sweetWL.
 
+**Building sweetWL?** Follow its [build instructions](https://github.com/Levi1Queda/sweetwl#build).
+Its Makefile selects a tested revision of this fork and links it statically.
+You can keep both checkouts side by side. No system-wide installation is needed.
 
-neuswc is a fork of [swc](https://github.com/michaelforney/swc/) created by [wayland.fyi](https://wayland.fyi). it provides an easy C library interface to make a wayland compositor. it is much smaller than alternatives like wlroots, and easier to use. it is also portable to linux, freebsd, netbsd, and openbsd. if you want to help with that (or anything else) submit a patch to the [mailing list](https://lists.sr.ht/~shrub900/neuswc)
+## Changes from upstream
 
-you can view a list of some compositors made with neuswc at the [wayland.fyi website.](https://wayland.fyi)
+The fork starts at [upstream commit 0a80f1f](https://git.sr.ht/~shrub900/neuswc/commit/0a80f1f8a1a0792c61eb74f42933ff09b95e7215).
+It keeps subsurfaces in stacking order when a window is raised, updates
+pointer focus when columns move under a stationary cursor and lets the
+compositor decide how to handle client fullscreen requests.
 
-the refrence compositor implementation is [tohu](https://git.sr.ht/~shrub900/tohu): it uses many of the new features and is small and simple to understand. if you want to make your own compositor, it can be a useful place to refrence how things work, or a base to customize.
+The original `swc_initialize` entry point and `struct swc_manager` remain
+available. To opt in, pass a separate `struct swc_extensions` to
+`swc_initialize_with_extensions`. See [swc.h](libswc/swc.h) for the signatures.
 
+| Callback | When it runs |
+| --- | --- |
+| `output_bound` | A client binds an output and receives its initial state. |
+| `click` | A button is pressed on a window or one of its child surfaces. |
+| `swipe` | libinput starts, updates or ends a swipe. |
+| `restore_focus` | A layer surface with keyboard focus is destroyed. |
+| `fullscreen` | A client asks to enter or leave fullscreen. |
 
-neu features
-------------
+## Build the library
 
-- z axis ordering
-- more cursor functions
-- zooming
-- experimental subsurface support
-- fullscreen
-- double window borders
-- screenshots
-- layer shell support
-- window decorations
-- framebuffer support
+On Linux, use a C11 compiler, Meson 1.8 or later, Ninja, `pkg-config`,
+`wayland-scanner` and `wayland-protocols`. Install the development files
+for Wayland server and client, Pixman, xkbcommon, libdrm, libinput,
+libudev and [neuwld](https://git.sr.ht/~shrub900/neuwld). The latter
+provides the `wld` pkg-config module.
 
-neuswc is in active development, we plan to add many more features, and increase compatibility with new wayland protocols.
-
-build
------
-
-you will need: 
-- A C99-compatible compiler
-- meson or muon
-- pkg-config
-- wayland-scanner, wayland-server, wayland-client
-- wayland-server, wayland-client
-- libdrm (if  building with DRM support) 
-- pixman, xkbcommon
-- [neuwld](https://git.sr.ht/~shrub900/neuwld)
-- libinput on Linux and wscons on BSD
-- xcb, xcb-composite, xcb-ewmh and xcb-icccm if you want Xwayland support.
-
-to build, i use muon and samu. you can probably do something similar with meson and ninja.
-warning if you use muon, you will need a recent version built from their git for wayland module support, probably not your distro-packaged version. i do:
-
-```
-muon setup build
-samu -C build
-sudo samu -C build install
+```sh
+meson setup build -Dvideo=drm -Dudev=enabled -Dxwayland=disabled -Dexample=true
+meson compile -C build
 ```
 
-openbsd
-_______
-you need to make sure xenocara is stopped. this includes xenodm which you can close with `rcctl stop xenodm # disable permanent and after reboot`; this is because openbsd doesnt support handing off the drm device yet.
+This builds the library, launcher, utilities and example compositor.
+For a framebuffer build, use a separate build directory and `-Dvideo=fb`.
+See [meson.options](meson.options) for other backends and build switches.
 
-you also need to own `/dev/dri/card0` and any keyboard or mouse devices in `/dev/wskbdN` and `/dev/wsmouseN`. we do not use the general keyboard multiplexer as its not suitable for wayland yet.
+## Test with sweetWL
 
-for persistent ownership of said devices, you can check the fbtab(5) in `/etc/fbtab`
+From a sibling sweetWL checkout, run `make check SWC="$(git -C ../neuswc rev-parse HEAD)"`.
+The build reads the committed revision, so commit local changes first.
+The suite runs native Wayland clients on an in-memory framebuffer and
+requires Bash and Foot. Physical DRM outputs, VT switching and device
+hotplug require a separate hardware session.
 
-credits
--------
-an extremely large thank you to [michael forney](https://mforney.org) for creating the original [swc](https://github.com/michaelforney/swc) and [wld](https://github.com/michaelforney/wld), without his amazing work none of this would be possible! once they are more stable, we hope some of the changes from our neu* forks will eventually be upstreamed into the original projects.
+## Credits and license
 
-repositories
-------------
-
-- [srcdump](https://srcdump.net/shrub/neuswc)
-- [sourcehut](https://git.sr.ht/~shrub900/neuswc)
+Based on [wayland.fyi’s neuswc](https://git.sr.ht/~shrub900/neuswc),
+itself a fork of Michael Forney’s [swc](https://github.com/michaelforney/swc).
+See the [original swc documentation](README.original) and the [MIT license](LICENSE).
+Upstream copyright and protocol notices remain in their respective files.
