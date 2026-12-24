@@ -1,11 +1,11 @@
-# neuswc for sweetWL
+# neuswc for Maré
 
 A fork of [neuswc](https://git.sr.ht/~shrub900/neuswc), the C library
-that [sweetWL](https://github.com/Levi1Queda/sweetwl) uses to build a
+that [Maré](https://github.com/Levi1Queda/mare) uses to build a
 Wayland compositor. This repository contains the library. Window layout,
-workspaces, key bindings and the libseat session backend live in sweetWL.
+workspaces, key bindings and the libseat session backend live in Maré.
 
-**Building sweetWL?** Follow its [build instructions](https://github.com/Levi1Queda/sweetwl#build).
+**Building Maré?** Follow its [build instructions](https://github.com/Levi1Queda/mare#build).
 Its Makefile selects a tested revision of this fork and links it statically.
 You can keep both checkouts side by side. No system-wide installation is needed.
 
